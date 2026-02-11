@@ -1,23 +1,17 @@
 # 京阪バス電光掲示板
 
-ODPT（公共交通オープンデータセンター）APIを使用して、京阪バスの長尾駅行きと樟葉駅行きのバス情報を表示するWebアプリケーションです。
+京阪バスの長尾駅行きと樟葉駅行きのバス情報を表示するWebアプリケーションです。
 
 ## 機能
 
-- リアルタイムバス情報の取得（ODPT API）
 - バス時刻表からの次発バス時刻の表示
 - Chromebook全画面対応の電光掲示板風UI
 - 自動更新（1秒ごと）
 
 ## セットアップ
 
-### 1. ODPT APIキーの取得
 
-1. [公共交通オープンデータセンター開発者サイト](https://developer.odpt.org)にアクセス
-2. ユーザー登録（無料）
-3. APIキーを取得
-
-### 2. 環境変数の設定
+### 1. 環境変数の設定
 
 以下の環境変数を設定してください：
 
@@ -29,17 +23,17 @@ export BUS_ROUTE_NAGAO="odpt.BusroutePattern:KeihanBus.長尾駅行"  # 実際�
 export BUS_ROUTE_KUZUHA="odpt.BusroutePattern:KeihanBus.樟葉駅行"  # 実際の路線IDに置き換え
 ```
 
-### 3. バス停IDと路線IDの確認
+### 2. バス停IDと路線IDの確認
 
 ODPT APIのカタログサイト（https://ckan.odpt.org）で、京阪バスのバス停IDと路線IDを確認してください。
 
-### 4. 依存関係のインストール
+### 3. 依存関係のインストール
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 5. アプリケーションの起動
+### 4. アプリケーションの起動
 
 ```bash
 python app.py
