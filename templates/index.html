@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#000000" />
+    <title>北山中央 バス発車標</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+    <style>
+      /* 要望: 「その路線の文字」を赤にして点滅（パネル全体） */
+      @keyframes led-blink-local{
+        0%, 49% { opacity: 1; }
+        50%, 100% { opacity: .18; }
+      }
+      .urgent-panel .panel__title,
+      .urgent-panel .panel__value,
+      .urgent-panel .panel__remain,
+      .urgent-panel .panel__subtitle{
+        color: #FF0000 !important;
+        text-shadow:
+          0 0 8px rgba(255,0,0,.75),
+          0 0 22px rgba(255,0,0,.35) !important;
+        animation: led-blink-local 1s steps(1, end) infinite;
+      }
+
+      /* 要望: 残り時間「あと〇分」を大きく */
+      .panel__remain{
+        font-size: clamp(34px, 6.2vw, 110px) !important;
+        line-height: 1;
+        letter-spacing: .06em;
+      }
+
+      /* 一時的: 音声テストUI */
+      .speech-tools{
+        position: fixed;
+        right: 14px;
+        bottom: 14px;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: flex-end;
+        pointer-events: auto;
+      }
+      .speech-tools__btn{
+        font-family: inherit;
+        font-size: 14px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(255,122,0,.55);
+        background: rgba(0,0,0,.75);
+        color: #ff7a00;
+        box-shadow: 0 0 16px rgba(255,122,0,.15);
+      }
+      .speech-tools__btn:active{ transform: translateY(1px); }
+      .speech-tools__hint{
+        font-size: 12px;
+        color: rgba(255,122,0,.75);
+        text-shadow: 0 0 10px rgba(255,122,0,.18);
+        user-select: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="board" aria-label="バス電光掲示板">
+      <section
+        class="panel panel--top{% if status.nagao.remaining_min is not none and status.nagao.remaining_min <= 10 %} urgent-panel{% endif %}"
+        id="nagaoPanel"
+        aria-label="長尾駅方面"
+      >
+        <div class="panel__title">{{ status.nagao.label }}</div>
+        <div class="panel__value{% if status.nagao.remaining_min is not none and status.nagao.remaining_min <= 10 %} urgent{% endif %}" id="nagaoNext">{{ status.nagao.next }}</div>
+        <div class="panel__remain{% if status.nagao.remaining_min is not none and status.nagao.remaining_min <= 10 %} urgent{% endif %}" id="nagaoRemain">
+          {% if status.nagao.remaining_min is not none %}
+            あと{{ status.nagao.remaining_min }}分
+          {% else %}
+            ---
+          {% endif %}
+        </div>
+        <div class="panel__subtitle">次のバス</div>
+      </section>
+
+      <div class="divider" aria-hidden="true"></div>
+
+      <section
+        class="panel panel--bottom{% if status.kuzuha.remaining_min is not none and status.kuzuha.remaining_min <= 10 %} urgent-panel{% endif %}"
+        id="kuzuhaPanel"
+        aria-label="樟葉駅方面"
+      >
+        <div class="panel__title">{{ status.kuzuha.label }}</div>
+        <div class="panel__value{% if status.kuzuha.remaining_min is not none and status.kuzuha.remaining_min <= 10 %} urgent{% endif %}" id="kuzuhaNext">{{ status.kuzuha.next }}</div>
+        <div class="panel__remain{% if status.kuzuha.remaining_min is not none and status.kuzuha.remaining_min <= 10 %} urgent{% endif %}" id="kuzuhaRemain">
+          {% if status.kuzuha.remaining_min is not none %}
+            あと{{ status.kuzuha.remaining_min }}分
+          {% else %}
+            ---
+          {% endif %}
+        </div>
+        <div class="panel__subtitle">次のバス</div>
+      </section>
+
+      <footer class="footer" aria-label="現在時刻">
+        <span class="footer__label">現在</span>
+        <span class="footer__time" id="currentTime">{{ status.current_time }}</span>
+      </footer>
+    </main>
+
+    <!-- 一時的: 音声テストボタン（画面下） -->
+    <div class="speech-tools" aria-label="音声テスト">
+      <button type="button" class="speech-tools__btn" id="speechTestBtn">音声テスト</button>
+      <div class="speech-tools__hint" id="speechHint">クリックで音声有効化</div>
+    </div>
+
+    <script>
+      window.__BUS_BOARD__ = {
+        refreshMs: 30000, // 30秒ごとに更新
+      };
+    </script>
+    <script>
+      // app.js が .urgent を付け外しするので、それに追従して「パネル全体」を赤点滅にする
+      function syncUrgentPanel(panelId, valueId, remainId) {
+        const panel = document.getElementById(panelId);
+        const value = document.getElementById(valueId);
+        const remain = document.getElementById(remainId);
+        if (!panel) return;
+        const urgent =
+          (value && value.classList.contains("urgent")) ||
+          (remain && remain.classList.contains("urgent"));
+        panel.classList.toggle("urgent-panel", !!urgent);
+      }
+
+      function syncAll() {
+        syncUrgentPanel("nagaoPanel", "nagaoNext", "nagaoRemain");
+        syncUrgentPanel("kuzuhaPanel", "kuzuhaNext", "kuzuhaRemain");
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        syncAll();
+        const targets = ["nagaoNext", "nagaoRemain", "kuzuhaNext", "kuzuhaRemain"]
+          .map((id) => document.getElementById(id))
+          .filter(Boolean);
+        const mo = new MutationObserver(syncAll);
+        for (const el of targets) mo.observe(el, { attributes: true, attributeFilter: ["class"] });
+      });
+
+      // -----------------------------
+      // 音声読み上げ（Web Speech API）
+      // - voicesのロード待ち
+      // - クリックで有効化（アンロック）
+      // - console.log で状態確認
+      // - 同一便の多重読み上げ防止
+      // -----------------------------
+      window.busBoardSpeech = (function () {
+        const state = {
+          enabled: false,
+          voicesPromise: null,
+          voice: null,
+          // 方面ごとの読み上げフラグ＆前回残り分
+          announcedNagao: false,
+          announcedKuzuha: false,
+          lastNagaoMin: null,
+          lastKuzuhaMin: null,
+        };
+
+        function log(...args) {
+          console.log("[busBoardSpeech]", ...args);
+        }
+
+        function waitForVoices(timeoutMs = 5000) {
+          if (!("speechSynthesis" in window)) {
+            log("speechSynthesis がありません（非対応ブラウザ）");
+            return Promise.resolve([]);
+          }
+          if (state.voicesPromise) return state.voicesPromise;
+
+          state.voicesPromise = new Promise((resolve) => {
+            const start = Date.now();
+
+            function checkAndResolve() {
+              const voices = window.speechSynthesis.getVoices() || [];
+              if (voices.length > 0) {
+                log(
+                  "voices loaded:",
+                  voices.length,
+                  voices.map((v) => `${v.name} (${v.lang})`).slice(0, 5)
+                );
+                resolve(voices);
+                return true;
+              }
+              return false;
+            }
+
+            // 呼ぶことでロードが走ることがある
+            window.speechSynthesis.getVoices();
+
+            if (checkAndResolve()) return;
+
+            const timer = setInterval(() => {
+              if (checkAndResolve()) {
+                clearInterval(timer);
+                return;
+              }
+              if (Date.now() - start > timeoutMs) {
+                clearInterval(timer);
+                log("voices wait timeout:", timeoutMs, "ms");
+                resolve(window.speechSynthesis.getVoices() || []);
+              }
+            }, 200);
+
+            window.speechSynthesis.onvoiceschanged = () => {
+              if (checkAndResolve()) {
+                clearInterval(timer);
+              }
+            };
+          });
+
+          return state.voicesPromise;
+        }
+
+        function pickJapaneseVoice(voices) {
+          const list = Array.isArray(voices) ? voices : [];
+          const googleJa = list.find((v) => v.lang === "ja-JP" && /Google/i.test(v.name));
+          if (googleJa) return googleJa;
+          const ja = list.find((v) => v.lang === "ja-JP");
+          return ja || null;
+        }
+
+        async function enableByUserGesture() {
+          if (!("speechSynthesis" in window)) return false;
+          if (state.enabled) return true;
+          state.enabled = true;
+          log("enable requested by user gesture");
+
+          const voices = await waitForVoices();
+          state.voice = pickJapaneseVoice(voices);
+          log("selected voice:", state.voice ? `${state.voice.name} (${state.voice.lang})` : "(none)");
+
+          // ブラウザがブロックしていないか確認できるようログ
+          log("before unlock:", {
+            speaking: window.speechSynthesis.speaking,
+            pending: window.speechSynthesis.pending,
+            paused: window.speechSynthesis.paused,
+          });
+
+          // アンロック（無音に近い短い発声）
+          try {
+            const u = new SpeechSynthesisUtterance();
+            u.lang = "ja-JP";
+            u.text = "."; // 空文字は弾かれることがある
+            u.rate = 1.0;
+            u.pitch = 1.0;
+            u.volume = 0.0;
+            if (state.voice) u.voice = state.voice;
+            u.onstart = () => log("unlock utterance start");
+            u.onend = () => log("unlock utterance end");
+            u.onerror = (e) => log("unlock utterance error:", e);
+
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(u);
+            log("after unlock speak called");
+            return true;
+          } catch (e) {
+            log("enable error:", e);
+            return false;
+          }
+        }
+
+        async function speakText(text) {
+          if (!("speechSynthesis" in window)) {
+            log("speechSynthesis がありません（非対応ブラウザ）");
+            return;
+          }
+          if (!state.enabled) {
+            log("blocked? state.enabled=false（画面クリックで有効化してください）");
+            return;
+          }
+
+          const voices = await waitForVoices();
+          state.voice = state.voice || pickJapaneseVoice(voices);
+
+          log("attempt speak:", {
+            text,
+            voices: voices.length,
+            voice: state.voice ? `${state.voice.name} (${state.voice.lang})` : "(none)",
+            speaking: window.speechSynthesis.speaking,
+            pending: window.speechSynthesis.pending,
+            paused: window.speechSynthesis.paused,
+          });
+
+          const utter = new SpeechSynthesisUtterance();
+          utter.lang = "ja-JP";
+          utter.text = text;
+          utter.rate = 0.95;
+          utter.pitch = 1.0;
+          utter.volume = 1.0;
+          if (state.voice) utter.voice = state.voice;
+          utter.onstart = () => log("utter start");
+          utter.onend = () => log("utter end");
+          utter.onerror = (e) => log("utter error:", e);
+
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utter);
+        }
+
+        function toReading(label) {
+          const t = (label || "").toString();
+          if (t.includes("樟葉")) return "くずはえき";
+          if (t.includes("長尾")) return "ながおえき";
+          return t;
+        }
+
+        async function speak(directionKey, label, departTime, remainingMin) {
+          const dir = directionKey === "kuzuha" ? "kuzuha" : "nagao";
+          const isNagao = dir === "nagao";
+
+          const prevMin = isNagao ? state.lastNagaoMin : state.lastKuzuhaMin;
+          if (typeof remainingMin === "number") {
+            if (isNagao) state.lastNagaoMin = remainingMin;
+            else state.lastKuzuhaMin = remainingMin;
+          }
+
+          // ログ: どちら方面を判定しているか
+          log("check announce", {
+            dir,
+            label,
+            departTime,
+            remainingMin,
+            prevMin,
+            announcedNagao: state.announcedNagao,
+            announcedKuzuha: state.announcedKuzuha,
+          });
+
+          if (typeof remainingMin !== "number" || remainingMin < 0) return;
+          if (!departTime || departTime === "--:--") return;
+
+          const alreadyAnnounced = isNagao ? state.announcedNagao : state.announcedKuzuha;
+          // 「ちょうど5分」ではなく「>5分 → <=5分」にクロスした瞬間だけ
+          //const crossed =
+            //(typeof prevMin !== "number" || prevMin > 5) && remainingMin <= 5;
+            const crossed = remainingMin <= 5 && remainingMin > 4;
+
+          if (alreadyAnnounced || !crossed) return;
+
+          if (isNagao) state.announcedNagao = true;
+          else state.announcedKuzuha = true;
+
+          const reading = toReading(label);
+          const text = `次は、${reading}行き、${departTime}はつです。出発5分前になりました。`;
+          await speakText(text);
+        }
+
+        function installAutoEnable() {
+          const hint = document.getElementById("speechHint");
+          document.addEventListener(
+            "click",
+            async () => {
+              const ok = await enableByUserGesture();
+              if (hint) hint.textContent = ok ? "音声: 有効" : "音声: 無効";
+            },
+            { once: true }
+          );
+        }
+
+        function installTestButton() {
+          const btn = document.getElementById("speechTestBtn");
+          const hint = document.getElementById("speechHint");
+          if (!btn) return;
+          btn.addEventListener("click", async (e) => {
+            e.preventDefault();
+            const ok = await enableByUserGesture();
+            if (hint) hint.textContent = ok ? "音声: 有効（テスト中）" : "音声: 無効";
+            await speakText("テストです");
+          });
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+          installAutoEnable();
+          installTestButton();
+          // --- 追加：リアルタイム時計 ---
+          setInterval(() => {
+            const now = new Date();
+            const timeStr = now.getHours().toString().padStart(2, '0') + ":" + 
+                            now.getMinutes().toString().padStart(2, '0');
+            const el = document.getElementById("currentTime");
+            if (el) el.textContent = timeStr;
+          }, 1000);
+          // ---------------------------
+          waitForVoices().then(() => log("ready (voicesPromise resolved)"));
+        });
+
+        return { speak, speakText, enableByUserGesture };
+      })();
+    </script>
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  </body>
+</html>
